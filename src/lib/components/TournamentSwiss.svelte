@@ -3,6 +3,7 @@
   import { enhance } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
   import { t } from '$lib/i18n';
+  import TournamentPairingEditor from './TournamentPairingEditor.svelte';
   import { bo3Outcome, swissStandings, type SwissScore, type SwissState } from '$lib/swiss';
   export let state: SwissState | null;
   export let revision: number;
@@ -13,6 +14,7 @@
   export let playerEditable = false;
   let saving = false;
   let dirty = false;
+  let editingPairings = false;
   let now = Date.now();
   let loadedRevision = -1;
   let selectedRound = 0;
@@ -39,6 +41,7 @@
     loadedRevision = revision;
     loadedRound = selected?.number ?? 0;
     dirty = false;
+    editingPairings = false;
   }
   $: outcomes = selected?.matches.map((match, index) => match.b === null ? 'bye' : scores[index] ? bo3Outcome({ ...scores[index]!, finished: scores[index]!.finished || (correcting && scores[index]!.aWins + scores[index]!.bWins > 0) }) : match.outcome) ?? [];
   $: standings = state ? swissStandings(state) : [];
@@ -48,7 +51,7 @@
     const tick = setInterval(() => now = Date.now(), 1000);
     let refreshing = false;
     const refresh = setInterval(async () => {
-      if (dirty || saving || refreshing || (editable && (!state || state.finished)) || document.visibilityState !== 'visible') return;
+      if (dirty || editingPairings || saving || refreshing || (editable && (!state || state.finished)) || document.visibilityState !== 'visible') return;
       refreshing = true;
       try { await invalidateAll(); } catch { /* Keep the current scores during a network outage. */ } finally { refreshing = false; }
     }, 15000);
@@ -65,12 +68,15 @@
   {#if state && current}
     <div class="t-row t-between">
       <div><p class="t-muted">{$t('tournament.sincePairing')}</p><time class="t-stat t-accent" aria-label={$t('tournament.sincePairing')}>{timer}</time></div>
-      {#if state.finished}<span class="t-badge">{$t('tournament.swissFinished')}</span>{/if}
+      {#if state.finished}<span class="t-badge">{$t('tournament.swissFinished')}</span>
+      {:else if editable && selected === current && !editingPairings && state.players.length > 2}
+        <button class="t-button t-button-secondary" type="button" disabled={dirty || saving} on:click={() => editingPairings = true}>{$t('tournament.editPairings')}</button>
+      {/if}
     </div>
     <details><summary class="t-muted">{$t('tournament.swissScoring')}</summary><p class="t-muted mt-2">{$t('tournament.swissRules')}</p></details>
     {#if state.rounds.length > 1}
       <label class="t-label">{$t('tournament.round')}
-        <select class="t-input" aria-label={$t('tournament.round')} value={selected?.number} disabled={dirty || saving}
+        <select class="t-input" aria-label={$t('tournament.round')} value={selected?.number} disabled={dirty || editingPairings || saving}
           on:change={(event) => selectedRound = Number(event.currentTarget.value) === current.number ? 0 : Number(event.currentTarget.value)}>
           {#each state.rounds as round}<option value={round.number}>{$t('tournament.round')} {round.number}</option>{/each}
         </select>
@@ -80,6 +86,9 @@
       <p class="pairing-warning" role="status">{$t('tournament.pairingCorrectionWarning')} {selected.correctedEarlierRounds.join(', ')}.</p>
     {/if}
     {#if correcting}<p class="t-muted">{$t('tournament.correctRoundHelp')}{#if state.finished} {$t('tournament.correctFinalHelp')}{/if}</p>{/if}
+    {#if editingPairings}
+      <TournamentPairingEditor {state} {revision} bind:saving on:cancel={() => editingPairings = false} />
+    {:else}
     {#key `${revision}:${selected?.number}`}
       <form method="POST" action={editable || correcting ? '?/swiss' : '?/reportScore'} class="t-stack" use:enhance={() => {
         saving = true; return async ({ update }) => { try { await update({ reset: false }); } finally { saving = false; } };
@@ -135,6 +144,7 @@
         {#if dirty}<button class="t-button t-button-secondary self-start" type="button" disabled={saving} on:click={() => loadedRevision = -1}>{$t('tournament.cancel')}</button>{/if}
       </form>
     {/key}
+    {/if}
     <div class="t-table-wrap"><table class="t-table" aria-label={$t('tournament.swissStandings')}>
       <thead><tr><th>#</th><th>{$t('tournament.player')}</th><th>{$t('tournament.matchPoints')}</th><th class="hidden sm:table-cell">{$t('tournament.record')}</th><th>Buchholz</th></tr></thead>
       <tbody>{#each standings as row}<tr><td>{row.rank}</td><td>{row.name}<small class="block t-muted sm:hidden">{row.wins}–{row.draws}–{row.losses}{#if row.byes} (+{row.byes} {$t('tournament.bye')}){/if}</small></td><td>{row.points}</td><td class="hidden sm:table-cell">{row.wins}–{row.draws}–{row.losses}{#if row.byes} (+{row.byes} {$t('tournament.bye')}){/if}</td><td>{row.buchholz}</td></tr>{/each}</tbody>

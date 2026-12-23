@@ -253,6 +253,47 @@ test('tournament database lifecycle and permissions', { skip: !testUrl }, async 
       assert.match(view.history[0].reason, /Corrected a reported winner/);
       assert.deepEqual(view.history[0].snapshot.results.map(({ memberId, rank, points }) => ({ memberId, rank, points })), expected);
     });
+    await t.test('organizers edit current pairings without accepting scores meant for a replaced match', async () => {
+      const league = await service.createLeague(admin, form(settings)); ids.push(league);
+      const event = await service.createEvent(admin, league, form({ name: 'Manual pairings', eventDate: '2026-09-23' }));
+      const start = form({ operation: 'start', revision: 0, roundCount: 2 });
+      accounts.slice(0, 5).forEach((account) => start.append('player', account.id));
+      await service.changeSwiss(admin, league, event, start);
+      let view = await service.getEvent(league, event, admin);
+      const roster = (await service.getLeague(league, admin)).roster;
+      const actor = (memberId) => accounts.find((account) => account.id === roster.find((member) => member.id === memberId).userId);
+      const pair = (pairings) => form({ operation: 'pair', revision: view.event.revision, pairings: JSON.stringify(pairings) });
+      const report = (match, matchRevision) => form({ round: 1, match, matchRevision, score: JSON.stringify({ aWins: 2, bWins: 0, finished: false }) });
+      const [first, second, bye] = view.event.swiss.rounds[0].matches;
+      await service.reportMatchScore(actor(second.a), league, event, report(1, 0));
+      view = await service.getEvent(league, event, admin);
+      // The first table's second player trades places with the player on a bye.
+      const swapped = [[first.a, bye.a], [second.a, second.b], [first.b, null]];
+      await rejects(() => service.changeSwiss(player, league, event, pair(swapped)), 401);
+      await rejects(() => service.changeSwiss(admin, league, event, pair([[first.a, bye.a], [second.a, second.b]])), 400);
+      await rejects(() => service.changeSwiss(admin, league, event, form({ operation: 'pair', revision: view.event.revision })), 400);
+      const edit = pair(swapped);
+      await service.changeSwiss(admin, league, event, edit);
+      await rejects(() => service.changeSwiss(admin, league, event, edit), 409);
+      const before = view;
+      view = await service.getEvent(league, event, admin);
+      const [round] = view.event.swiss.rounds;
+      assert.deepEqual(round.matches.map((match) => [match.a, match.b, match.outcome]), [[first.a, bye.a, null], [second.a, second.b, 'a'], [first.b, null, 'bye']]);
+      assert.equal(round.pairedAt, before.event.swiss.rounds[0].pairedAt);
+      assert.equal(view.history[0].reason, 'Swiss: edited round 1 pairings');
+      assert.equal(view.history[1].snapshot.swiss.rounds[0].matches[0].b, first.b);
+      await rejects(() => service.reportMatchScore(actor(first.a), league, event, report(0, 0)), 409);
+      await rejects(() => service.reportMatchScore(actor(first.b), league, event, report(0, round.matches[0].revision)), 403);
+      await service.reportMatchScore(actor(bye.a), league, event, report(0, round.matches[0].revision));
+      for (const operation of ['next', 'finish']) {
+        view = await service.getEvent(league, event, admin);
+        const input = form({ operation, revision: view.event.revision });
+        view.event.swiss.rounds.at(-1).matches.forEach((match, index) => input.set(`score:${index}`, JSON.stringify(match.b ? { aWins: 2, bWins: 0, finished: false } : null)));
+        await service.changeSwiss(admin, league, event, input);
+      }
+      view = await service.getEvent(league, event, admin);
+      await rejects(() => service.changeSwiss(admin, league, event, pair(view.event.swiss.rounds.at(-1).matches.map((match) => [match.a, match.b]))), 400);
+    });
     await t.test('players report only their current match with independent conflict protection; deletion removes awards', async () => {
       const league = await service.createLeague(admin, form(settings)); ids.push(league);
       const event = await service.createEvent(admin, league, form({ name: 'Player reports', eventDate: '2026-09-23' }));

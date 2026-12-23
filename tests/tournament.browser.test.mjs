@@ -339,9 +339,48 @@ test('admin and player tournament browser flow', { skip: !baseURL || !databaseUR
     assert.deepEqual(correctedSwiss.rounds[1], { ...advancedSwiss.rounds[1], correctedEarlierRounds: [1] });
     await roundSelector.selectOption('2');
     await page.getByText(/Pairings kept as played/).waitFor();
+    // Swap the player on a bye into table 1, replacing a match that already has a score.
+    const editPairings = page.getByRole('button', { name: 'Edit pairings', exact: true });
+    const [paired, benched] = advancedSwiss.rounds[1].matches;
+    const memberName = (id) => members.find((member) => member.memberId === id).name;
+    await counters().nth(0).click();
+    assert.equal(await editPairings.isDisabled(), true);
+    await page.getByRole('button', { name: 'Save match results', exact: true }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((button) => button.textContent === 'Edit pairings' && !button.disabled));
+    await editPairings.click();
+    const savePairings = page.getByRole('button', { name: 'Save pairings', exact: true });
+    const seat = (table, side) => page.getByRole('combobox', { name: `Table ${table} · Seat ${side}`, exact: true });
+    assert.equal(await savePairings.isDisabled(), true);
+    assert.equal(await page.locator('.score-button').count(), 0);
+    await seat(1, 1).selectOption(paired.b);
+    assert.deepEqual([await seat(1, 1).inputValue(), await seat(1, 2).inputValue()], [paired.b, paired.a]);
+    assert.equal(await savePairings.isDisabled(), true);
+    await seat(1, 1).selectOption(benched.a);
+    assert.deepEqual([await seat(1, 1).inputValue(), await seat(1, 2).inputValue(), await seat(2, 1).inputValue()], [benched.a, paired.a, paired.b]);
+    await page.getByText(`Saving will clear these scores: ${memberName(paired.a)} 1–0 ${memberName(paired.b)}`, { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    if (screenshots) await page.screenshot({ path: `${screenshots}/swiss-pairings-mobile.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.deepEqual(await counters().allTextContents(), ['1', '0']);
+    await editPairings.click();
+    assert.equal(await seat(2, 1).inputValue(), benched.a);
+    await seat(2, 1).selectOption(paired.b);
+    if (screenshots) {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.screenshot({ path: `${screenshots}/swiss-pairings-desktop.png`, fullPage: true });
+    }
+    await savePairings.click();
+    await editPairings.waitFor();
+    assert.deepEqual(await counters().allTextContents(), ['0', '0']);
+    assert.equal(await page.getByText(/Pairings kept as played/).count(), 0);
+    const [{ swiss: repairedSwiss }] = await db`SELECT swiss FROM tournament_events WHERE id = ${swissId}`;
+    assert.deepEqual(repairedSwiss.rounds[0], correctedSwiss.rounds[0]);
+    assert.equal(repairedSwiss.rounds[1].pairedAt, advancedSwiss.rounds[1].pairedAt);
+    assert.deepEqual(repairedSwiss.rounds[1].matches.map((match) => [match.a, match.b, match.outcome]), [[paired.a, benched.a, null], [paired.b, null, 'bye']]);
     await playerPage.reload(); await ready(playerPage);
     await playerPage.getByLabel('Round', { exact: true }).selectOption('1');
     assert.equal(await playerPage.locator('.score-button').count(), 0);
+    assert.equal(await playerPage.getByRole('button', { name: 'Edit pairings', exact: true }).count(), 0);
     await page.setViewportSize({ width: 320, height: 740 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0); });

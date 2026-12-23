@@ -4,6 +4,7 @@ export type SwissOutcome = 'a' | 'b' | 'draw' | 'bye' | null;
 export type SwissScore = { aWins: number; bWins: number; finished: boolean };
 export type SwissMatch = { score?: SwissScore; revision?: number; a: string; b: string | null; outcome: SwissOutcome; rematch?: boolean };
 export type SwissRound = { number: number; pairedAt: string; matches: SwissMatch[]; correctedEarlierRounds?: number[] };
+export type SwissPairing = [a: string, b: string | null];
 export type SwissState = { players: SwissPlayer[]; roundCount: number; rounds: SwissRound[]; finished: boolean };
 
 export function swissStandings(state: SwissState) {
@@ -28,6 +29,11 @@ export function swissStandings(state: SwissState) {
 
 export function roundComplete(round: SwissRound) { return round.matches.every((match) => match.outcome !== null); }
 
+/** Every pair that has already met, in both directions. */
+export function playedPairs(rounds: SwissRound[]) {
+  return new Set(rounds.flatMap((r) => r.matches.filter((m) => m.b).flatMap((m) => [`${m.a}|${m.b}`, `${m.b}|${m.a}`])));
+}
+
 export function pairSwissRound(state: SwissState, pairedAt: string): SwissRound {
   if (state.finished || state.rounds.length >= state.roundCount) throw new Error('All scheduled rounds have been paired.');
   if (state.rounds.some((round) => !roundComplete(round))) throw new Error('Enter every match result before generating the next round.');
@@ -35,7 +41,7 @@ export function pairSwissRound(state: SwissState, pairedAt: string): SwissRound 
     throw new Error('Select 2–128 different players.');
   }
   const rows = swissStandings(state);
-  const met = new Set(state.rounds.flatMap((r) => r.matches.filter((m) => m.b).flatMap((m) => [`${m.a}|${m.b}`, `${m.b}|${m.a}`])));
+  const met = playedPairs(state.rounds);
   let steps = 0;
   function search(pool: typeof rows): SwissMatch[] | null {
     if (!pool.length) return [];
@@ -85,6 +91,38 @@ export function setRoundResults(state: SwissState, scores: (SwissScore | null)[]
   const round = next.rounds[next.rounds.length - 1];
   if (scores.length !== round.matches.length) throw new Error('Submit each match exactly once.');
   round.matches = round.matches.map((match, index) => updateMatchScore(match, scores[index], finalize));
+  return next;
+}
+
+export function samePairing(match: SwissMatch, [a, b]: SwissPairing) {
+  return (match.a === a && match.b === b) || (match.a === b && match.b === a);
+}
+
+/** Replace the current round's pairings by hand. Matches that still exist keep their scores; new ones start unplayed. */
+export function setRoundPairings(state: SwissState, pairings: SwissPairing[]): SwissState {
+  if (state.finished || !state.rounds.length) throw new Error('This tournament has no editable round.');
+  if (!Array.isArray(pairings) || pairings.some((pair) => !Array.isArray(pair) || pair.length !== 2)) throw new Error('Submit valid pairings.');
+  const players = new Set(state.players.map((player) => player.memberId));
+  const seated = pairings.flatMap(([a, b]) => b === null ? [a] : [a, b]);
+  if (seated.length !== players.size || new Set(seated).size !== players.size || seated.some((id) => !players.has(id))
+    || pairings.filter(([, b]) => b === null).length !== players.size % 2) {
+    throw new Error('Seat every player exactly once, with a single bye only when the number of players is odd.');
+  }
+  const next = structuredClone(state);
+  const round = next.rounds[next.rounds.length - 1];
+  const met = playedPairs(next.rounds.slice(0, -1));
+  // A revision above any used this round makes score reports prepared for a replaced match stale.
+  const revision = Math.max(...round.matches.map((match) => match.revision ?? 0)) + 1;
+  let changed = false;
+  round.matches = pairings.map(([a, b]): SwissMatch => {
+    const kept = round.matches.find((match) => samePairing(match, [a, b]));
+    if (kept) return kept;
+    changed = true;
+    if (b === null) return { a, b, outcome: 'bye', revision };
+    return { a, b, outcome: null, revision, ...(met.has(`${a}|${b}`) ? { rematch: true } : {}) };
+  });
+  // The organizer has now reviewed these pairings against the corrected standings.
+  if (changed) delete round.correctedEarlierRounds;
   return next;
 }
 

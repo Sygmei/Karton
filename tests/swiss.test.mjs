@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bo3Outcome, correctRoundResults, updateMatchScore, pairSwissRound, setRoundResults, swissStandings } from '../src/lib/swiss.ts';
+import { bo3Outcome, correctRoundResults, updateMatchScore, pairSwissRound, setRoundPairings, setRoundResults, swissStandings } from '../src/lib/swiss.ts';
 const score = (aWins, bWins, finished = false) => ({ aWins, bWins, finished });
 const stateFor = (count, roundCount) => ({ players: Array.from({ length: count }, (_, i) => ({ memberId: `p${i}`, name: `Player ${i}`, commanders: '' })), roundCount, rounds: [], finished: false });
 
@@ -146,4 +146,39 @@ test('earlier corrections preserve played rounds and flag only pairings based on
   const final = correctRoundResults(corrected, 3, corrected.rounds[2].matches.map(() => score(1, 1)));
   assert.ok(final.finished);
   assert.ok(final.rounds[2].matches.every((m) => m.outcome === 'draw'));
+});
+
+
+test('manual pairings keep untouched matches, reset replaced ones and flag repeat opponents', () => {
+  let state = stateFor(5, 3);
+  state.rounds.push({ number: 1, pairedAt: 'first', matches: [{ a: 'p0', b: 'p1', outcome: null }, { a: 'p2', b: 'p3', outcome: null }, { a: 'p4', b: null, outcome: 'bye' }] });
+  state = setRoundResults(state, [score(2, 0), score(2, 0), null]);
+  state.rounds.push({ number: 2, pairedAt: 'second', correctedEarlierRounds: [1], matches: [{ a: 'p4', b: 'p0', outcome: null }, { a: 'p2', b: 'p1', outcome: null }, { a: 'p3', b: null, outcome: 'bye' }] });
+  state = setRoundResults(state, [score(1, 0), score(2, 1), null]);
+  const before = structuredClone(state);
+  const edited = setRoundPairings(state, [['p0', 'p4'], ['p2', 'p3'], ['p1', null]]);
+  assert.deepEqual(state, before);
+  assert.deepEqual(edited.rounds[0], state.rounds[0]);
+  assert.deepEqual(edited.rounds[1], { number: 2, pairedAt: 'second', matches: [state.rounds[1].matches[0],
+    { a: 'p2', b: 'p3', outcome: null, revision: 2, rematch: true }, { a: 'p1', b: null, outcome: 'bye', revision: 2 }] });
+  // Restoring a replaced match starts it again, with a revision no earlier score report can hold.
+  const restored = setRoundPairings(edited, [['p4', 'p0'], ['p2', 'p1'], ['p3', null]]);
+  assert.deepEqual(restored.rounds[1].matches[1], { a: 'p2', b: 'p1', outcome: null, revision: 3 });
+  const reordered = setRoundPairings(state, [['p2', 'p1'], ['p4', 'p0'], ['p3', null]]);
+  assert.deepEqual(reordered.rounds[1].matches[0], state.rounds[1].matches[1]);
+  assert.deepEqual(reordered.rounds[1].correctedEarlierRounds, [1]);
+  const next = setRoundResults(edited, [score(2, 0), score(2, 0), null]);
+  assert.equal(pairSwissRound(next, 'third').matches.length, 3);
+});
+
+test('manual pairings must seat every player once with at most one bye', () => {
+  const state = stateFor(4, 2);
+  assert.throws(() => setRoundPairings(state, [['p0', 'p1'], ['p2', 'p3']]), /editable round/);
+  state.rounds.push(pairSwissRound(state, 'now'));
+  for (const invalid of [null, 'p0', [null], [['p0']], [['p0', 'p1', 'p2']]]) assert.throws(() => setRoundPairings(state, invalid), /valid pairings/);
+  for (const invalid of [[], [['p0', 'p1']], [['p0', 'p1'], ['p2', 'p2']], [['p0', 'p1'], ['p2', 'p9']], [['p0', 'p1'], ['p2', 3]],
+    [['p0', 'p1'], ['p2', null], ['p3', null]], [[null, 'p0'], ['p1', 'p2']]]) {
+    assert.throws(() => setRoundPairings(state, invalid), /every player exactly once/);
+  }
+  assert.throws(() => setRoundPairings({ ...state, finished: true }, [['p0', 'p1'], ['p2', 'p3']]), /editable round/);
 });
