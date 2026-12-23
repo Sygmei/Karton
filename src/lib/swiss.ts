@@ -94,6 +94,17 @@ export function setRoundResults(state: SwissState, scores: (SwissScore | null)[]
   return next;
 }
 
+/** More rounds than opponents would force repeats. */
+export function maxSwissRounds(playerCount: number) { return Math.min(16, playerCount - 1); }
+
+/** Lengthen or shorten a running tournament; rounds already generated are always kept. */
+export function setRoundCount(state: SwissState, roundCount: number): SwissState {
+  if (state.finished || !state.rounds.length) throw new Error('This tournament has no active Swiss rounds.');
+  const min = state.rounds.length, max = maxSwissRounds(state.players.length);
+  if (!Number.isInteger(roundCount) || roundCount < min || roundCount > max) throw new Error(`Choose between ${min} and ${max} rounds.`);
+  return { ...structuredClone(state), roundCount };
+}
+
 export function samePairing(match: SwissMatch, [a, b]: SwissPairing) {
   return (match.a === a && match.b === b) || (match.a === b && match.b === a);
 }

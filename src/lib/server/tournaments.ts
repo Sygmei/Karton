@@ -1,7 +1,7 @@
 import { randomUUID, randomInt } from 'node:crypto';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { redirect, fail } from '@sveltejs/kit';
-import { bo3Outcome, updateMatchScore, pairSwissRound, roundComplete, setRoundPairings, setRoundResults, correctRoundResults, swissStandings, type SwissState } from '../swiss';
+import { bo3Outcome, maxSwissRounds, updateMatchScore, pairSwissRound, roundComplete, setRoundCount, setRoundPairings, setRoundResults, correctRoundResults, swissStandings, type SwissState } from '../swiss';
 import { rankStandings, scorePlacements, SCORING_VERSION, type Placement } from '../tournament';
 import { AppError, isAppError } from './app-error';
 import { ensureAdmin, type AppUser } from './auth';
@@ -197,7 +197,7 @@ export async function changeSwiss(user: AppUser | null, leagueId: string, eventI
       const ids = form.getAll('player').map(String);
       const roundCount = Number(form.get('roundCount'));
       if (ids.length < 2 || ids.length > 128 || new Set(ids).size !== ids.length) invalid('Select 2–128 different registered players.');
-      if (!Number.isInteger(roundCount) || roundCount < 1 || roundCount > Math.min(16, ids.length - 1)) invalid('Choose between 1 and min(16, players − 1) rounds.');
+      if (!Number.isInteger(roundCount) || roundCount < 1 || roundCount > maxSwissRounds(ids.length)) invalid('Choose between 1 and min(16, players − 1) rounds.');
       const players: SwissState['players'] = [];
       for (const id of ids) {
         const [account] = await tx.select().from(users).where(eq(users.id, id));
@@ -214,9 +214,10 @@ export async function changeSwiss(user: AppUser | null, leagueId: string, eventI
     } else {
       if (!event.swiss || (event.swiss.finished && action !== 'correct')) invalid('This event has no active Swiss rounds.');
       state = structuredClone(event.swiss);
-      if (!['save', 'next', 'finish', 'correct', 'pair'].includes(action)) invalid('Unknown Swiss action.');
+      if (!['save', 'next', 'finish', 'correct', 'pair', 'rounds'].includes(action)) invalid('Unknown Swiss action.');
       try {
         if (action === 'pair') state = setRoundPairings(state, pairingsField(form.get('pairings')));
+        else if (action === 'rounds') state = setRoundCount(state, Number(form.get('roundCount')));
         else {
           const roundNumber = action === 'correct' ? Number(form.get('round')) : state.rounds.length;
           const round = state.rounds.find((round) => round.number === roundNumber);
@@ -245,7 +246,10 @@ export async function changeSwiss(user: AppUser | null, leagueId: string, eventI
       }
     }
     await persistSwiss(tx, event, state, admin, action === 'correct'
-      ? `Swiss: corrected round ${form.get('round')}${correctionReason ? ` — ${correctionReason}` : ''}` : action === 'pair' ? `Swiss: edited round ${state.rounds.length} pairings` : `Swiss: ${action}`);
+      ? `Swiss: corrected round ${form.get('round')}${correctionReason ? ` — ${correctionReason}` : ''}`
+      : action === 'pair' ? `Swiss: edited round ${state.rounds.length} pairings`
+      : action === 'rounds' ? `Swiss: changed number of rounds from ${event.swiss?.roundCount} to ${state.roundCount}`
+      : `Swiss: ${action}`);
   });
 }
 

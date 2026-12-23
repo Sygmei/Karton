@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bo3Outcome, correctRoundResults, updateMatchScore, pairSwissRound, setRoundPairings, setRoundResults, swissStandings } from '../src/lib/swiss.ts';
+import { bo3Outcome, correctRoundResults, updateMatchScore, pairSwissRound, setRoundCount, setRoundPairings, setRoundResults, swissStandings } from '../src/lib/swiss.ts';
 const score = (aWins, bWins, finished = false) => ({ aWins, bWins, finished });
 const stateFor = (count, roundCount) => ({ players: Array.from({ length: count }, (_, i) => ({ memberId: `p${i}`, name: `Player ${i}`, commanders: '' })), roundCount, rounds: [], finished: false });
 
@@ -181,4 +181,24 @@ test('manual pairings must seat every player once with at most one bye', () => {
     assert.throws(() => setRoundPairings(state, invalid), /every player exactly once/);
   }
   assert.throws(() => setRoundPairings({ ...state, finished: true }, [['p0', 'p1'], ['p2', 'p3']]), /editable round/);
+});
+
+test('round count changes between the current round and the field limit while rounds are active', () => {
+  let state = stateFor(5, 2);
+  assert.throws(() => setRoundCount(state, 3), /no active/);
+  for (let i = 0; i < 2; i++) {
+    state.rounds.push(pairSwissRound(state, 'now'));
+    state = setRoundResults(state, state.rounds.at(-1).matches.map((match) => match.b ? score(2, 0) : null));
+  }
+  assert.throws(() => pairSwissRound(state, 'later'), /All scheduled rounds/);
+  const longer = setRoundCount(state, 4);
+  assert.equal(state.roundCount, 2);
+  assert.deepEqual(longer, { ...state, roundCount: 4 });
+  longer.rounds.push(pairSwissRound(longer, 'later'));
+  assert.equal(setRoundCount(longer, 3).roundCount, 3);
+  for (const invalid of [2, 5, 0, -1, 3.5, NaN, '4', null]) assert.throws(() => setRoundCount(longer, invalid), /between 3 and 4 rounds/);
+  assert.throws(() => setRoundCount({ ...longer, finished: true }, 4), /no active/);
+  const large = stateFor(40, 6); large.rounds.push(pairSwissRound(large, 'now'));
+  assert.equal(setRoundCount(large, 16).roundCount, 16);
+  assert.throws(() => setRoundCount(large, 17), /between 1 and 16 rounds/);
 });

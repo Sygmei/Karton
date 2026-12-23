@@ -321,6 +321,21 @@ test('admin and player tournament browser flow', { skip: !baseURL || !databaseUR
     assert.deepEqual(savedSwiss.rounds[0].matches[0].score, { aWins: 1, bWins: 1, finished: false });
     await page.reload(); await ready(page);
     assert.deepEqual(await counters().allTextContents(), ['1', '1']);
+    // Shorten the tournament to its current round, then restore the second round.
+    const editRounds = page.getByRole('button', { name: 'Change number of rounds', exact: true });
+    const saveRounds = page.getByRole('button', { name: 'Save changes', exact: true });
+    for (const [count, advanceLabel] of [[1, 'Review final standings'], [2, 'Generate next round']]) {
+      await editRounds.click();
+      assert.equal(await saveRounds.isDisabled(), true);
+      await page.locator('[name="roundCount"]').fill(String(count));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      if (screenshots) await page.screenshot({ path: `${screenshots}/swiss-round-count-mobile.png`, fullPage: true });
+      await saveRounds.click();
+      await page.getByText(`Round 1 / ${count}`, { exact: true }).waitFor();
+      await page.getByRole('button', { name: advanceLabel, exact: true }).waitFor();
+      assert.equal(await page.locator('[name="roundCount"]').count(), 0);
+      assert.deepEqual(await counters().allTextContents(), ['1', '1']);
+    }
     await playerPage.reload(); await ready(playerPage);
     if (await playerPage.locator('.score-button').count()) assert.deepEqual(await playerPage.locator('.score-button').allTextContents(), ['1', '1']);
     else await playerPage.getByText(/1–1/).first().waitFor();
@@ -381,6 +396,7 @@ test('admin and player tournament browser flow', { skip: !baseURL || !databaseUR
     await playerPage.getByLabel('Round', { exact: true }).selectOption('1');
     assert.equal(await playerPage.locator('.score-button').count(), 0);
     assert.equal(await playerPage.getByRole('button', { name: 'Edit pairings', exact: true }).count(), 0);
+    assert.equal(await playerPage.getByRole('button', { name: 'Change number of rounds', exact: true }).count(), 0);
     await page.setViewportSize({ width: 320, height: 740 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0); });

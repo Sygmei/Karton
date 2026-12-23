@@ -294,6 +294,42 @@ test('tournament database lifecycle and permissions', { skip: !testUrl }, async 
       view = await service.getEvent(league, event, admin);
       await rejects(() => service.changeSwiss(admin, league, event, pair(view.event.swiss.rounds.at(-1).matches.map((match) => [match.a, match.b]))), 400);
     });
+    await t.test('organizers lengthen or shorten a running tournament', async () => {
+      const league = await service.createLeague(admin, form(settings)); ids.push(league);
+      const event = await service.createEvent(admin, league, form({ name: 'Flexible rounds', eventDate: '2026-09-23' }));
+      const start = form({ operation: 'start', revision: 0, roundCount: 1 });
+      accounts.slice(0, 5).forEach((account) => start.append('player', account.id));
+      await service.changeSwiss(admin, league, event, start);
+      let view = await service.getEvent(league, event, admin);
+      const resize = (roundCount) => form({ operation: 'rounds', revision: view.event.revision, roundCount });
+      const advance = async (operation) => {
+        const input = form({ operation, revision: view.event.revision });
+        view.event.swiss.rounds.at(-1).matches.forEach((match, index) => input.set(`score:${index}`, JSON.stringify(match.b ? { aWins: 2, bWins: 0, finished: false } : null)));
+        await service.changeSwiss(admin, league, event, input);
+        view = await service.getEvent(league, event, admin);
+      };
+      await rejects(() => advance('next'), 400);
+      await rejects(() => service.changeSwiss(player, league, event, resize(3)), 401);
+      for (const invalid of [0, 5, 2.5, '']) await rejects(() => service.changeSwiss(admin, league, event, resize(invalid)), 400);
+      const longer = resize(3);
+      await service.changeSwiss(admin, league, event, longer);
+      await rejects(() => service.changeSwiss(admin, league, event, longer), 409);
+      const before = view;
+      view = await service.getEvent(league, event, admin);
+      assert.deepEqual(view.event.swiss, { ...before.event.swiss, roundCount: 3 });
+      assert.equal(view.history[0].reason, 'Swiss: changed number of rounds from 1 to 3');
+      assert.equal((await service.listOngoingTournaments(player)).find((row) => row.id === event).roundCount, 3);
+      await advance('next');
+      await rejects(() => service.changeSwiss(admin, league, event, resize(1)), 400);
+      await rejects(() => advance('finish'), 400);
+      await service.changeSwiss(admin, league, event, resize(2));
+      view = await service.getEvent(league, event, admin);
+      await advance('finish');
+      assert.equal(view.event.swiss.finished, true);
+      assert.equal(view.event.swiss.rounds.length, 2);
+      assert.equal(view.results.length, 5);
+      await rejects(() => service.changeSwiss(admin, league, event, resize(3)), 400);
+    });
     await t.test('players report only their current match with independent conflict protection; deletion removes awards', async () => {
       const league = await service.createLeague(admin, form(settings)); ids.push(league);
       const event = await service.createEvent(admin, league, form({ name: 'Player reports', eventDate: '2026-09-23' }));

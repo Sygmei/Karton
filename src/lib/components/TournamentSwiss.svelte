@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { enhance } from '$app/forms';
+  import type { SubmitFunction } from '@sveltejs/kit';
   import { invalidateAll } from '$app/navigation';
   import { t } from '$lib/i18n';
   import TournamentPairingEditor from './TournamentPairingEditor.svelte';
-  import { bo3Outcome, swissStandings, type SwissScore, type SwissState } from '$lib/swiss';
+  import { bo3Outcome, maxSwissRounds, swissStandings, type SwissScore, type SwissState } from '$lib/swiss';
   export let state: SwissState | null;
   export let revision: number;
   export let editable: boolean;
@@ -14,7 +15,8 @@
   export let playerEditable = false;
   let saving = false;
   let dirty = false;
-  let editingPairings = false;
+  let editing: 'pairings' | 'rounds' | null = null;
+  let roundCount = 1;
   let now = Date.now();
   let loadedRevision = -1;
   let selectedRound = 0;
@@ -41,9 +43,10 @@
     loadedRevision = revision;
     loadedRound = selected?.number ?? 0;
     dirty = false;
-    editingPairings = false;
+    editing = null;
   }
   $: outcomes = selected?.matches.map((match, index) => match.b === null ? 'bye' : scores[index] ? bo3Outcome({ ...scores[index]!, finished: scores[index]!.finished || (correcting && scores[index]!.aWins + scores[index]!.bWins > 0) }) : match.outcome) ?? [];
+  $: maxRounds = maxSwissRounds(state?.players.length ?? 0);
   $: standings = state ? swissStandings(state) : [];
   $: elapsed = current ? Math.max(0, Math.floor((now - Date.parse(current.pairedAt)) / 1000)) : 0;
   $: timer = `${String(Math.floor(elapsed / 3600)).padStart(2, '0')}:${String(Math.floor(elapsed / 60) % 60).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
@@ -51,12 +54,15 @@
     const tick = setInterval(() => now = Date.now(), 1000);
     let refreshing = false;
     const refresh = setInterval(async () => {
-      if (dirty || editingPairings || saving || refreshing || (editable && (!state || state.finished)) || document.visibilityState !== 'visible') return;
+      if (dirty || editing || saving || refreshing || (editable && (!state || state.finished)) || document.visibilityState !== 'visible') return;
       refreshing = true;
       try { await invalidateAll(); } catch { /* Keep the current scores during a network outage. */ } finally { refreshing = false; }
     }, 15000);
     return () => { clearInterval(tick); clearInterval(refresh); };
   });
+  const submitting: SubmitFunction = () => {
+    saving = true; return async ({ update }) => { try { await update({ reset: false }); } finally { saving = false; } };
+  };
   const name = (id: string) => state?.players.find((player) => player.memberId === id)?.name ?? '';
 </script>
 
@@ -69,14 +75,32 @@
     <div class="t-row t-between">
       <div><p class="t-muted">{$t('tournament.sincePairing')}</p><time class="t-stat t-accent" aria-label={$t('tournament.sincePairing')}>{timer}</time></div>
       {#if state.finished}<span class="t-badge">{$t('tournament.swissFinished')}</span>
-      {:else if editable && selected === current && !editingPairings && state.players.length > 2}
-        <button class="t-button t-button-secondary" type="button" disabled={dirty || saving} on:click={() => editingPairings = true}>{$t('tournament.editPairings')}</button>
+      {:else if editable && !editing}
+        <div class="t-row">
+          {#if selected === current && state.players.length > 2}
+            <button class="t-button t-button-secondary" type="button" disabled={dirty || saving} on:click={() => editing = 'pairings'}>{$t('tournament.editPairings')}</button>
+          {/if}
+          {#if current.number < maxRounds}
+            <button class="t-button t-button-secondary" type="button" disabled={dirty || saving} on:click={() => { roundCount = state!.roundCount; editing = 'rounds'; }}>{$t('tournament.editRoundCount')}</button>
+          {/if}
+        </div>
       {/if}
     </div>
+    {#if editing === 'rounds'}
+      <form method="POST" action="?/swiss" class="t-stack" use:enhance={submitting}>
+        <input type="hidden" name="revision" value={revision} />
+        <label class="t-label">{$t('tournament.roundCount')}<input class="t-input" type="number" name="roundCount" min={current.number} max={maxRounds} step="1" bind:value={roundCount} required /></label>
+        <p class="t-muted">{$t('tournament.editRoundCountHelp')} {current.number}–{maxRounds}.</p>
+        <div class="t-row">
+          <button class="t-button" name="operation" value="rounds" disabled={saving || dirty || roundCount === state.roundCount}>{$t('tournament.save')}</button>
+          <button class="t-button t-button-secondary" type="button" disabled={saving} on:click={() => editing = null}>{$t('tournament.cancel')}</button>
+        </div>
+      </form>
+    {/if}
     <details><summary class="t-muted">{$t('tournament.swissScoring')}</summary><p class="t-muted mt-2">{$t('tournament.swissRules')}</p></details>
     {#if state.rounds.length > 1}
       <label class="t-label">{$t('tournament.round')}
-        <select class="t-input" aria-label={$t('tournament.round')} value={selected?.number} disabled={dirty || editingPairings || saving}
+        <select class="t-input" aria-label={$t('tournament.round')} value={selected?.number} disabled={dirty || editing === 'pairings' || saving}
           on:change={(event) => selectedRound = Number(event.currentTarget.value) === current.number ? 0 : Number(event.currentTarget.value)}>
           {#each state.rounds as round}<option value={round.number}>{$t('tournament.round')} {round.number}</option>{/each}
         </select>
@@ -86,13 +110,11 @@
       <p class="pairing-warning" role="status">{$t('tournament.pairingCorrectionWarning')} {selected.correctedEarlierRounds.join(', ')}.</p>
     {/if}
     {#if correcting}<p class="t-muted">{$t('tournament.correctRoundHelp')}{#if state.finished} {$t('tournament.correctFinalHelp')}{/if}</p>{/if}
-    {#if editingPairings}
-      <TournamentPairingEditor {state} {revision} bind:saving on:cancel={() => editingPairings = false} />
+    {#if editing === 'pairings'}
+      <TournamentPairingEditor {state} {revision} bind:saving on:cancel={() => editing = null} />
     {:else}
     {#key `${revision}:${selected?.number}`}
-      <form method="POST" action={editable || correcting ? '?/swiss' : '?/reportScore'} class="t-stack" use:enhance={() => {
-        saving = true; return async ({ update }) => { try { await update({ reset: false }); } finally { saving = false; } };
-      }}>
+      <form method="POST" action={editable || correcting ? '?/swiss' : '?/reportScore'} class="t-stack" use:enhance={submitting}>
         <input type="hidden" name="revision" value={revision} />
         {#if correcting}<input type="hidden" name="round" value={selected?.number} />{/if}
         {#if !editable && canReport}
