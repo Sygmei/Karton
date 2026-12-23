@@ -11,6 +11,7 @@
 
   let currentUserLoaded = false;
   let currentUserRefreshId = 0;
+  let hasOngoingTournament = false;
 
   async function refreshCurrentUser(): Promise<void> {
     const refreshId = ++currentUserRefreshId;
@@ -25,16 +26,19 @@
       }
       if (!response.ok) {
         currentUser.set(null);
+        hasOngoingTournament = false;
         return;
       }
-      const payload = (await response.json()) as { currentUser?: CurrentUser | null };
+      const payload = (await response.json()) as { currentUser?: CurrentUser | null; hasOngoingTournament?: boolean };
       if (refreshId !== currentUserRefreshId) {
         return;
       }
       currentUser.set(payload.currentUser ?? null);
+      hasOngoingTournament = Boolean(payload.currentUser && payload.hasOngoingTournament);
     } catch {
       if (refreshId === currentUserRefreshId) {
         currentUser.set(null);
+        hasOngoingTournament = false;
       }
     } finally {
       if (refreshId === currentUserRefreshId) {
@@ -47,6 +51,15 @@
     initLanguage();
     void refreshCurrentUser();
     void preloadPrimaryRoutes();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshCurrentUser();
+    };
+    const timer = window.setInterval(refreshWhenVisible, 30_000);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   });
 
   afterNavigate(() => {
@@ -87,7 +100,7 @@
 </svelte:head>
 
 <a class="skip-link" href="#page-content">{$t("nav.skipToContent")}</a>
-<AppHeader currentUser={$currentUser} userLoaded={currentUserLoaded} />
+<AppHeader currentUser={$currentUser} userLoaded={currentUserLoaded} {hasOngoingTournament} />
 
 <div id="page-content" tabindex="-1" aria-busy={$navigating ? "true" : undefined}>
   <slot />

@@ -256,9 +256,20 @@ test('tournament database lifecycle and permissions', { skip: !testUrl }, async 
     await t.test('players report only their current match with independent conflict protection; deletion removes awards', async () => {
       const league = await service.createLeague(admin, form(settings)); ids.push(league);
       const event = await service.createEvent(admin, league, form({ name: 'Player reports', eventDate: '2026-09-23' }));
+      const ongoing = async (user = player) => (await service.listOngoingTournaments(user)).filter((row) => row.leagueId === league);
+      assert.deepEqual(await ongoing(), []);
       const start = form({ operation: 'start', revision: 0, roundCount: 2 });
       accounts.slice(0, 4).forEach((account) => start.append('player', account.id));
       await service.changeSwiss(admin, league, event, start);
+      assert.deepEqual(await ongoing(), [{ id: event, leagueId: league, name: 'Player reports', leagueName: settings.name,
+        eventDate: '2026-09-23', round: 1, roundCount: 2 }]);
+      // League membership alone does not make someone a participant in this event.
+      await seedMember(admin, league, form({ userId: accounts[6].id }));
+      assert.deepEqual(await ongoing(accounts[6]), []);
+      await service.updateLeague(admin, league, form({ ...settings, archived: 'on' }));
+      assert.deepEqual(await ongoing(), []);
+      await service.updateLeague(admin, league, form(settings));
+      assert.equal((await ongoing()).length, 1);
       let view = await service.getEvent(league, event, admin);
       const roster = (await service.getLeague(league, admin)).roster;
       const actor = (memberId) => accounts.find((account) => account.id === roster.find((member) => member.id === memberId).userId);
@@ -294,10 +305,12 @@ test('tournament database lifecycle and permissions', { skip: !testUrl }, async 
       view = await service.getEvent(league, event, admin);
       const beforeNext = report(0);
       await service.changeSwiss(admin, league, event, roundInput('next'));
+      assert.equal((await ongoing())[0].round, 2);
       await rejects(() => service.reportMatchScore(firstActor, league, event, beforeNext), 409);
       view = await service.getEvent(league, event, admin);
       const lastActor = actor(view.event.swiss.rounds.at(-1).matches[0].a), beforeFinish = report(0);
       await service.changeSwiss(admin, league, event, roundInput('finish'));
+      assert.deepEqual(await ongoing(), []);
       await rejects(() => service.reportMatchScore(lastActor, league, event, beforeFinish), 400);
       view = await service.getEvent(league, event, admin);
       const publish = form({ name: view.event.name, eventDate: view.event.eventDate, revision: view.event.revision, status: 'published' });
@@ -333,8 +346,10 @@ test('tournament database lifecycle and permissions', { skip: !testUrl }, async 
       const odd = await service.getEvent(league, active, admin);
       const byeIndex = odd.event.swiss.rounds[0].matches.findIndex((match) => !match.b);
       const byeActor = actor(odd.event.swiss.rounds[0].matches[byeIndex].a);
+      assert.equal((await ongoing(byeActor))[0].id, active);
       await rejects(() => service.reportMatchScore(byeActor, league, active, form({ round: 1, match: byeIndex, matchRevision: 0, score: JSON.stringify({ aWins: 2, bWins: 0, finished: false }) })), 403);
       await service.deleteEvent(admin, league, active, form({ revision: 1, confirm: 'delete' }));
+      assert.deepEqual(await ongoing(), []);
     });
     await t.test('archiving prevents writes, and date edits must include events', async () => {
       await rejects(() => service.updateLeague(admin, leagueId, form({ ...settings, endsOn: '2026-09-11' })), 400);

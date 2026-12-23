@@ -1,5 +1,9 @@
 export const tournamentTranslations = {
   "en": {
+    "tournament.yourOngoing": "Your ongoing tournaments",
+    "tournament.ongoing": "Ongoing",
+    "tournament.viewTournament": "View tournament",
+    "tournament.ongoingHint": "You have an ongoing tournament",
     "tournament.yourMatch": "Your match",
     "tournament.saveMyScore": "Save score",
     "tournament.deleteEvent": "Delete tournament",
@@ -141,6 +145,10 @@ export const tournamentTranslations = {
     "tournament.reload": "Reload latest results"
   },
   "fr": {
+    "tournament.yourOngoing": "Vos tournois en cours",
+    "tournament.ongoing": "En cours",
+    "tournament.viewTournament": "Voir le tournoi",
+    "tournament.ongoingHint": "Vous participez à un tournoi en cours",
     "tournament.yourMatch": "Votre match",
     "tournament.saveMyScore": "Enregistrer le score",
     "tournament.deleteEvent": "Supprimer le tournoi",

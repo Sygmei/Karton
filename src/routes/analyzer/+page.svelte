@@ -726,7 +726,7 @@
   <section class={`${panelClass} grid gap-5`}>
     <form method="POST" class="grid gap-5" use:enhance={enhanceSubmit} aria-busy={isSubmitting}>
       <fieldset class="flex flex-wrap gap-4" disabled={isSubmitting}>
-        <legend class="sr-only">{$t('analyzer.inputMode')}</legend>
+        <legend class={`${labelTextClass} mb-2`}>{$t('analyzer.inputMode')}</legend>
         <label class="flex items-center gap-2 text-sm"><input type="radio" name="inputMode" value="deck" bind:group={values.inputMode} /> {$t('analyzer.deckMode')}</label>
         <label class="flex items-center gap-2 text-sm"><input type="radio" name="inputMode" value="commander" bind:group={values.inputMode} /> {$t('analyzer.commanderMode')}</label>
       </fieldset>
@@ -736,10 +736,9 @@
             searchEndpoint="/analyzer/commanders" bind:value={values.commanderNames} />
         {/key}
         <p class="text-xs text-stone-400">{$t('analyzer.commanderHelp')}</p>
-        <button class="ui-icon-button ui-icon-primary" type="submit" disabled={isSubmitting || !values.commanderNames.trim()}
-          aria-label={isSubmitting ? $t('analyzer.analyzing') : $t('analyzer.submit')}
-          title={isSubmitting ? $t('analyzer.analyzing') : $t('analyzer.submit')}>
+        <button class="ui-button justify-self-start" type="submit" disabled={isSubmitting || !values.commanderNames.trim()}>
           <Icon name={isSubmitting ? 'loader' : 'scan'} size={20} />
+          {isSubmitting ? $t('analyzer.analyzing') : $t('analyzer.analyzeCommander')}
         </button>
       {:else}
       <div class="grid gap-2">

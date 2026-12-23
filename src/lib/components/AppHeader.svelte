@@ -8,6 +8,7 @@
     | { id?: string; username?: string; displayName?: string | null; role?: string }
     | null | undefined = null;
   export let userLoaded = false;
+  export let hasOngoingTournament = false;
 
   const navItems: { href: string; label: TranslationKey; icon: IconName; match: (path: string) => boolean }[] = [
     { href: "/analyzer", label: "nav.deckAnalyzer", icon: "scan", match: (path) => path.startsWith("/analyzer") || path.startsWith("/analysis") },
@@ -25,9 +26,11 @@
     </a>
     <nav aria-label={$t("nav.sections")} aria-busy={!userLoaded}>
       {#each visibleNavItems as item}
-        <a href={item.href} aria-label={$t(item.label)} title={$t(item.label)} aria-current={item.match($page.url.pathname) ? "page" : undefined}
+        {@const ongoing = item.href === '/tournament' && hasOngoingTournament}
+        <a href={item.href} aria-label={ongoing ? `${$t(item.label)} · ${$t('tournament.ongoingHint')}` : $t(item.label)} title={ongoing ? $t('tournament.ongoingHint') : $t(item.label)} aria-current={item.match($page.url.pathname) ? "page" : undefined}
           data-sveltekit-preload-code="eager" data-sveltekit-preload-data="hover">
-          <Icon name={item.icon} size={16} /><span>{$t(item.label)}</span>
+          <Icon name={item.icon} size={16} /><span class="nav-label">{$t(item.label)}</span>
+          {#if ongoing}<span class="tournament-ping" aria-hidden="true"></span>{/if}
         </a>
       {/each}
     </nav>
@@ -43,11 +46,15 @@
   nav a { display: flex; gap: 7px; align-items: center; justify-content: center; border-bottom: 2px solid transparent; padding: 12px 0 10px; color: var(--muted); text-decoration: none; font-size: 14px; line-height: 1.4; text-align: center; }
   nav a:hover { color: var(--text); }
   nav a[aria-current="page"] { color: var(--text); border-color: var(--color-primary-300); }
+  .tournament-ping { position: relative; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--color-primary-300); }
+  .tournament-ping::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--color-primary-300); border-radius: inherit; animation: tournament-ping 2.8s ease-out infinite; }
+  @keyframes tournament-ping { 0% { transform: scale(1); opacity: .5; } 65%, 100% { transform: scale(2.8); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .tournament-ping::after { animation: none; display: none; } }
   @media (max-width: 639px) {
     .header-inner { width: calc(100% - 32px); flex-wrap: wrap; gap: 0; padding-top: 12px; }
     .brand { flex: 1; min-height: 36px; }
     nav { order: 3; flex-basis: 100%; gap: 18px; }
     nav a { flex: 1; min-height: 48px; }
-    nav a span { display: none; }
+    nav a .nav-label { display: none; }
   }
 </style>

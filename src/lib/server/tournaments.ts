@@ -299,6 +299,20 @@ function standingsFor(roster: Awaited<ReturnType<typeof leagueRoster>>, totals: 
     attendance: totalsById.get(member.id)?.attendance ?? 0 })).filter((row) => row.attendance > 0));
 }
 
+export async function listOngoingTournaments(user: AppUser) {
+  return getWriteDb().select({ id: events.id, leagueId: events.leagueId, name: events.name,
+    leagueName: leagues.name, eventDate: events.eventDate,
+    round: sql<number>`jsonb_array_length(${events.swiss}->'rounds')`,
+    roundCount: sql<number>`(${events.swiss}->>'roundCount')::int` })
+    .from(events).innerJoin(leagues, eq(events.leagueId, leagues.id))
+    .innerJoin(members, and(eq(members.leagueId, events.leagueId), eq(members.userId, user.id)))
+    .where(and(isNull(events.deletedAt), eq(leagues.archived, false), eq(events.status, 'draft'),
+      sql`${events.swiss}->>'finished' = 'false'`,
+      sql`jsonb_array_length(${events.swiss}->'rounds') > 0`,
+      sql`${events.swiss}->'players' @> jsonb_build_array(jsonb_build_object('memberId', ${members.id}))`))
+    .orderBy(desc(events.eventDate), asc(events.id));
+}
+
 export async function listLeagues(user: AppUser) {
   const db = getWriteDb();
   const [all, roster, totals] = await Promise.all([db.select().from(leagues).orderBy(asc(leagues.archived), desc(leagues.startsOn)), leagueRoster(), publishedTotals()]);

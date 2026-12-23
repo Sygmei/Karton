@@ -1,11 +1,11 @@
 # Karton (SvelteKit + PostgreSQL)
 
-Web app to analyze a Duel Commander Moxfield deck against MtgTop8 data.
+Web app to explore Duel Commander cards and analyze decklists against MtgTop8 data.
 
 ## What it does
 
-1. You paste a Moxfield deck URL.
-2. Server-side Playwright always fetches commander and decklist from Moxfield.
+1. Choose **Commander only** and enter a commander (with a compatible partner if needed), or paste a Moxfield, Archidekt, or ManaBox deck URL.
+2. The app resolves the commander directly or fetches the commander and decklist from the supplied URL.
 3. App finds the matching Duel Commander archetype on MtgTop8.
 4. App checks PostgreSQL cache for that commander and finds the most recent cached event date.
 5. App crawls MtgTop8 and fetches only decks newer than that cached date.
@@ -14,6 +14,10 @@ Web app to analyze a Duel Commander Moxfield deck against MtgTop8 data.
    - cards to keep (most present in other decks)
    - cards to cut (least present in other decks)
    - cards to add (missing in your deck but common in other decks)
+
+With **Commander only**, no decklist is needed: results show popular cards and
+the newest cards played in matching tournament lists. Date and required-card
+filters work in both modes, and results can be saved and shared by permalink.
 
 ## Stack
 

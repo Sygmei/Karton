@@ -13,6 +13,24 @@
 <main class="t-page">
   <PageHeader title={$t('tournament.title')} subtitle={$t('tournament.subtitle')} />
   {#if form?.error}<p role="alert" class="t-error">{form.error}</p>{/if}
+  {#if data.ongoingTournaments.length}
+    <section class="t-stack" aria-labelledby="ongoing-tournaments">
+      <h2 id="ongoing-tournaments" class="t-heading">{$t('tournament.yourOngoing')}</h2>
+      <div class="t-grid">
+        {#each data.ongoingTournaments as event}
+          <a class="t-panel t-stack no-underline transition border-primary-300/30 hover:border-primary-300/60" href={`/tournament/${event.leagueId}/events/${event.id}`}>
+            <div class="t-row t-between">
+              <span class="t-badge t-accent">{$t('tournament.ongoing')}</span>
+              <span class="t-muted">{$t('tournament.round')} {event.round} / {event.roundCount}</span>
+            </div>
+            <h3 class="text-xl font-bold break-words">{event.name}</h3>
+            <p class="t-muted">{event.leagueName} · {event.eventDate}</p>
+            <span class="t-accent t-row">{$t('tournament.viewTournament')} <span aria-hidden="true">→</span></span>
+          </a>
+        {/each}
+      </div>
+    </section>
+  {/if}
   <section class="t-stack">
     <h2 class="t-heading">{$t('tournament.leagues')}</h2>
     <div class="t-grid">
